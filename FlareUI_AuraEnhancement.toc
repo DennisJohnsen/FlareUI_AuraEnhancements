@@ -4,6 +4,6 @@
 ## Version: 1.0.0
 ## Dependencies: FlareUI
 ## SavedVariables: FlareUI_AuraEnhancementDB
-## IconTexture: Interface\AddOns\FlareUI\Media\Art\Icon.png
+## IconTexture: Interface\AddOns\FlareUI_AuraEnhancement\thumbnail.png
 
 AuraEnhancement.lua
