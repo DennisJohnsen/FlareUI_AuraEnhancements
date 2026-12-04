@@ -1,0 +1,8 @@
+package-as: FlareUI_AuraEnhancement
+
+ignore:
+
+- README.md
+- .github
+- .git
+- git
