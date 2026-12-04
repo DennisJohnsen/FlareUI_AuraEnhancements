@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: FlareUI - Aura enhancement
+## Notes: Adjust your debuff size and hide other debuff timers on the FlareUI target frame.
+## Version: 1.0.0
+## Dependencies: FlareUI
+## SavedVariables: FlareUI_AuraEnhancementDB
+## IconTexture: Interface\AddOns\FlareUI\Media\Art\Icon.png
+
+AuraEnhancement.lua
