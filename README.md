@@ -2,7 +2,7 @@
 
 Requires FlareUI and the WoW Forever client. In **Edit Mode**, select the FlareUI target frame and open **Auras**. The **My Debuff Size (%)** slider sits beside Debuff Size and ranges from 50% to 150%. The percentage is relative to the target frame's FlareUI Debuff Size. The setting is shared by your characters and defaults to 140%.
 
-![Aura Enhancement ingame look](git/ingame.png)
+![Aura Enhancement ingame look](git/ingame.jpeg)
 
 The **Show Only Timers on My Debuffs** checkbox sits with the other aura checkboxes. It hides timer text on debuffs that are not yours while leaving their cooldown swipe unchanged. It is on by default and shared by your characters.
 
