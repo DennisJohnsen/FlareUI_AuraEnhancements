@@ -16,11 +16,14 @@ local editMode = LibStub("FlareEditMode", true)
 local warnedEditMode = false
 
 local function Scale()
-    return FlareUI_AuraEnhancementDB and FlareUI_AuraEnhancementDB.scale or 100
+    return FlareUI_AuraEnhancementDB and FlareUI_AuraEnhancementDB.scale or 140
 end
 
 local function HideOthersTimer()
-    return FlareUI_AuraEnhancementDB and FlareUI_AuraEnhancementDB.hideOthersTimer == true
+    if not FlareUI_AuraEnhancementDB or FlareUI_AuraEnhancementDB.hideOthersTimer == nil then
+        return true
+    end
+    return FlareUI_AuraEnhancementDB.hideOthersTimer == true
 end
 
 local function CopyLane(lane)
@@ -143,7 +146,7 @@ local function AddEditModeSetting()
                 name = "Show Only Timers on My Debuffs",
                 desc = "Hide timer text on target debuffs that are not yours. The cooldown swipe remains visible.",
                 kind = editMode.SettingType.Checkbox,
-                default = false,
+                default = true,
                 get = HideOthersTimer,
                 set = function(_, value)
                     FlareUI_AuraEnhancementDB.hideOthersTimer = value
@@ -157,7 +160,7 @@ local function AddEditModeSetting()
                 name = "My Debuff Size (%)",
                 desc = "Your debuff size relative to Debuff Size. Your debuffs appear first, and the maximum applies separately to yours and others. Edit Mode samples keep their normal size.",
                 kind = editMode.SettingType.Slider,
-                default = 100, minValue = 50, maxValue = 150, valueStep = 1,
+                default = 140, minValue = 50, maxValue = 150, valueStep = 1,
                 formatter = function(value) return value end,
                 get = Scale,
                 set = function(_, value) SetScale(value) end,
@@ -181,8 +184,11 @@ events:SetScript("OnEvent", function(_, event, loaded)
     if event == "ADDON_LOADED" and loaded == addonName then
         if type(FlareUI_AuraEnhancementDB) ~= "table" then FlareUI_AuraEnhancementDB = {} end
         local scale = FlareUI_AuraEnhancementDB.scale
-        if type(scale) ~= "number" or scale ~= scale then scale = 100 end
+        if type(scale) ~= "number" or scale ~= scale then scale = 140 end
         FlareUI_AuraEnhancementDB.scale = math.max(50, math.min(150, math.floor(scale + 0.5)))
+        if type(FlareUI_AuraEnhancementDB.hideOthersTimer) ~= "boolean" then
+            FlareUI_AuraEnhancementDB.hideOthersTimer = true
+        end
         if editMode and editMode.RegisterCallback then
             editMode:RegisterCallback("enter", AddEditModeSetting)
         end
