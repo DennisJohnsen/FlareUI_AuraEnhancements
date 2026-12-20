@@ -12,8 +12,10 @@ end
 local policy, groups = flare.AuraPolicy, flare.AuraGroups
 local originalLanes, originalAdd, originalUpdateSide = policy.UnitLanes, groups.Add, policy.UpdateSide
 local pendingRefresh, refreshQueued = false, false
+local pendingAuraOuterRestore = setmetatable({}, { __mode = "k" })
 local editMode = LibStub("FlareEditMode", true)
 local warnedEditMode = false
+local editModeSettingsExtended = false
 
 local function Scale()
     return FlareUI_AuraEnhancementDB and FlareUI_AuraEnhancementDB.scale or 140
@@ -26,16 +28,54 @@ local function HideOthersTimer()
     return FlareUI_AuraEnhancementDB.hideOthersTimer == true
 end
 
+local function DimOthers()
+    return FlareUI_AuraEnhancementDB and FlareUI_AuraEnhancementDB.dimOthers == true
+end
+
 local function CopyLane(lane)
     local copy = {}
     for key, value in pairs(lane) do copy[key] = value end
     return copy
 end
 
+local function DebuffsFirstAbove(settings)
+    local place = settings and settings.buffs
+    if not (place and place == settings.debuffs and place:find("^TOP")) then return false end
+    if settings.auraOuter == "buffs" then return true end
+
+    -- LayoutAuras reads auraOuter after lane generation; override it for this layout pass only.
+    local pending = pendingAuraOuterRestore[settings]
+    if pending then
+        pending.previous = settings.auraOuter
+    else
+        pending = { previous = settings.auraOuter }
+        pendingAuraOuterRestore[settings] = pending
+        C_Timer.After(0, function()
+            if settings.buffs == place and settings.debuffs == place and settings.auraOuter == "buffs" then
+                settings.auraOuter = pending.previous
+            end
+            pendingAuraOuterRestore[settings] = nil
+        end)
+    end
+    settings.auraOuter = "buffs"
+    return true
+end
+
 -- Separate groups let Blizzard filter restricted auras and lay out differently sized icons.
 function policy.UnitLanes(unit, settings, editing)
+    local sharedTopPlace = settings and settings.buffs
+    local debuffsFirst = DebuffsFirstAbove(settings)
     local lanes = originalLanes(unit, settings, editing)
-    if unit ~= "target" or editing or (Scale() == 100 and not HideOthersTimer()) then return lanes end
+    if debuffsFirst then
+        local farIsDebuff = false
+        for _, lane in ipairs(lanes) do
+            if lane.place == sharedTopPlace and lane.isDebuff == farIsDebuff then
+                lane.joinPrevious = false
+                break
+            end
+        end
+    end
+    if unit ~= "target" or editing or (Scale() == 100 and not HideOthersTimer() and not DimOthers()) then return lanes end
 
     local result = {}
     for _, lane in ipairs(lanes) do
@@ -72,7 +112,8 @@ end
 function groups.Add(container, store, lane, signature, filter, options)
     local mine = lane:sub(1, #minePrefix) == minePrefix
     local hideTimer = lane:sub(1, #othersPrefix) == othersPrefix and HideOthersTimer()
-    if not mine and not hideTimer then
+    local dimOthers = lane:sub(1, #othersPrefix) == othersPrefix and DimOthers()
+    if not mine and not hideTimer and not dimOthers then
         return originalAdd(container, store, lane, signature, filter, options)
     end
 
@@ -92,8 +133,9 @@ function groups.Add(container, store, lane, signature, filter, options)
         initialize(button)
         flare.AuraLook.Style(button, look)
         flare.AuraLook.Hook(button, look)
+        button.FlareUI_Icon:SetVertexColor(dimOthers and 0.25 or 1, dimOthers and 0.25 or 1, dimOthers and 0.25 or 1)
     end
-    return originalAdd(container, store, lane, signature .. "|AuraEnhancement:" .. Scale() .. ":" .. tostring(hideTimer), filter, modified)
+    return originalAdd(container, store, lane, signature .. "|AuraEnhancement:" .. Scale() .. ":" .. tostring(hideTimer) .. ":" .. tostring(dimOthers), filter, modified)
 end
 
 local function Refresh()
@@ -122,57 +164,78 @@ local function SetScale(value)
     end
 end
 
+local function BuildEditModeSettings()
+    local sectionName, isOpen = "Aura Enhancements", false
+    local function IsHidden()
+        return not isOpen
+    end
+    local settings = {
+        {
+            name = sectionName,
+            kind = editMode.SettingType.Expander,
+            default = false,
+            editSection = sectionName,
+            get = function() return isOpen end,
+            set = function(_, value, fromReset)
+                if not fromReset then isOpen = value and true or false end
+            end,
+        },
+    }
+    local function AddSetting(setting)
+        setting.hidden = IsHidden
+        setting.inSection = sectionName
+        setting.ownHidden = false
+        setting.openSection = function() isOpen = true end
+        settings[#settings + 1] = setting
+    end
+    AddSetting({
+        name = "Show Only Timers on My Debuffs",
+        desc = "Hide timer text on target debuffs that are not yours. The cooldown swipe remains visible.",
+        kind = editMode.SettingType.Checkbox,
+        default = true,
+        get = HideOthersTimer,
+        set = function(_, value)
+            FlareUI_AuraEnhancementDB.hideOthersTimer = value
+            QueueRefresh()
+        end,
+    })
+    AddSetting({
+        name = "Dim Other Debuffs",
+        desc = "Darken the icons of target debuffs that are not yours.",
+        kind = editMode.SettingType.Checkbox,
+        default = false,
+        get = DimOthers,
+        set = function(_, value)
+            FlareUI_AuraEnhancementDB.dimOthers = value
+            QueueRefresh()
+        end,
+    })
+    AddSetting({
+        name = "My Debuff Size (%)",
+        desc = "Your debuff size relative to Debuff Size. Your debuffs appear first, and the maximum applies separately to yours and others. Edit Mode samples keep their normal size.",
+        kind = editMode.SettingType.Slider,
+        default = 140, minValue = 50, maxValue = 150, valueStep = 1,
+        formatter = function(value) return value end,
+        get = Scale,
+        set = function(_, value) SetScale(value) end,
+    })
+    return settings
+end
+
 local function AddEditModeSetting()
+    if editModeSettingsExtended then return end
+    if not (editMode and editMode.ExtendFrameSettings and editMode.SettingType) then
+        if not warnedEditMode then
+            warnedEditMode = true
+            print(prefix .. "FlareEditMode does not support extending the target frame's settings.")
+        end
+        return
+    end
     local frame = FlareUI_UnitFramesAPI and FlareUI_UnitFramesAPI:GetFrame("target")
     if not frame then return end
-    local settings = editMode and editMode.GetFrameSettings and editMode:GetFrameSettings(frame)
-    local inAuras = false
-    if settings then
-        for _, setting in ipairs(settings) do
-            if setting.auraEnhancementSetting then return end
-        end
-        local sizeIndex, orderIndex
-        for index, setting in ipairs(settings) do
-            if setting.editSection then inAuras = setting.editSection == "Auras" end
-            if inAuras and setting.name == flare.L["Debuff Size"] then
-                sizeIndex = index
-            elseif inAuras and setting.name == flare.L["Reverse Order"] then
-                orderIndex = index
-            end
-        end
-        if sizeIndex and orderIndex then
-            local hidden = settings[sizeIndex].hidden
-            table.insert(settings, orderIndex + 1, {
-                name = "Show Only Timers on My Debuffs",
-                desc = "Hide timer text on target debuffs that are not yours. The cooldown swipe remains visible.",
-                kind = editMode.SettingType.Checkbox,
-                default = true,
-                get = HideOthersTimer,
-                set = function(_, value)
-                    FlareUI_AuraEnhancementDB.hideOthersTimer = value
-                    QueueRefresh()
-                end,
-                hidden = hidden,
-                auraEnhancementSetting = true,
-            })
-            if orderIndex < sizeIndex then sizeIndex = sizeIndex + 1 end
-            table.insert(settings, sizeIndex + 1, {
-                name = "My Debuff Size (%)",
-                desc = "Your debuff size relative to Debuff Size. Your debuffs appear first, and the maximum applies separately to yours and others. Edit Mode samples keep their normal size.",
-                kind = editMode.SettingType.Slider,
-                default = 140, minValue = 50, maxValue = 150, valueStep = 1,
-                formatter = function(value) return value end,
-                get = Scale,
-                set = function(_, value) SetScale(value) end,
-                hidden = hidden,
-                auraEnhancementSetting = true,
-            })
-            return
-        end
-    end
-    if not warnedEditMode then
-        warnedEditMode = true
-        print(prefix .. "Could not add the target frame's Edit Mode settings. Check compatibility with your FlareUI version.")
+    editModeSettingsExtended = editMode:ExtendFrameSettings(frame, BuildEditModeSettings)
+    if editModeSettingsExtended and editMode.RefreshFrameSettings then
+        editMode:RefreshFrameSettings(frame)
     end
 end
 
@@ -188,6 +251,9 @@ events:SetScript("OnEvent", function(_, event, loaded)
         FlareUI_AuraEnhancementDB.scale = math.max(50, math.min(150, math.floor(scale + 0.5)))
         if type(FlareUI_AuraEnhancementDB.hideOthersTimer) ~= "boolean" then
             FlareUI_AuraEnhancementDB.hideOthersTimer = true
+        end
+        if type(FlareUI_AuraEnhancementDB.dimOthers) ~= "boolean" then
+            FlareUI_AuraEnhancementDB.dimOthers = false
         end
         if editMode and editMode.RegisterCallback then
             editMode:RegisterCallback("enter", AddEditModeSetting)
